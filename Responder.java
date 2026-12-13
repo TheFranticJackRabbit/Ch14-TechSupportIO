@@ -9,13 +9,20 @@ import java.util.*;
  * Input is presented to the responder as a set of words, and based on those
  * words the responder will generate a String that represents the response.
  *
- * Internally, the reponder uses a HashMap to associate words with response
+ * Internally, the responder uses a HashMap to associate words with response
  * strings and a list of default responses. If any of the input words is found
  * in the HashMap, the corresponding response is returned. If none of the input
  * words is recognized, one of the default responses is randomly chosen.
- * 
+ *
+ * Chapter 14 changes:
+ *   1. fillDefaultResponses reads the new file format, where one response
+ *      can be several lines long and a blank line ends the response.
+ *   2. (Extra credit) fillResponseMap reads the key words and their
+ *      responses from a file instead of having them typed into the code.
+ *
  * @author David J. Barnes and Michael Kölling.
- * @version 2016.02.29
+ * @author Ashton Harbison (Chapter 14 file reading)
+ * @version 2026.12.11
  */
 public class Responder
 {
@@ -25,6 +32,8 @@ public class Responder
     private ArrayList<String> defaultResponses;
     // The name of the file containing the default responses.
     private static final String FILE_OF_DEFAULT_RESPONSES = "default.txt";
+    // The name of the file containing the key words and their responses.
+    private static final String FILE_OF_RESPONSES = "responses.txt";
     private Random randomGenerator;
 
     /**
@@ -41,7 +50,7 @@ public class Responder
 
     /**
      * Generate a response from a given set of input words.
-     * 
+     *
      * @param words  A set of words entered by the user
      * @return       A string that should be displayed as the response
      */
@@ -63,84 +72,122 @@ public class Responder
 
     /**
      * Enter all the known keywords and their associated responses
-     * into our response map.
+     * into our response map. They are read from the file responses.txt.
+     *
+     * File format: an entry is a group of lines with no blank line inside it.
+     *   - The FIRST line of an entry is the key word, or several key words
+     *     separated by commas (crash, crashes).
+     *   - ALL THE OTHER lines of the entry are the response.
+     *   - A blank line ends the entry.
+     * Every key word on the first line gets the same response.
      */
     private void fillResponseMap()
     {
-        responseMap.put("crash", 
-                        "Well, it never crashes on our system. It must have something\n" +
-                        "to do with your system. Tell me more about your configuration.");
-        responseMap.put("crashes", 
-                        "Well, it never crashes on our system. It must have something\n" +
-                        "to do with your system. Tell me more about your configuration.");
-        responseMap.put("slow", 
-                        "I think this has to do with your hardware. Upgrading your processor\n" +
-                        "should solve all performance problems. Have you got a problem with\n" +
-                        "our software?");
-        responseMap.put("performance", 
-                        "Performance was quite adequate in all our tests. Are you running\n" +
-                        "any other processes in the background?");
-        responseMap.put("bug", 
-                        "Well, you know, all software has some bugs. But our software engineers\n" +
-                        "are working very hard to fix them. Can you describe the problem a bit\n" +
-                        "further?");
-        responseMap.put("buggy", 
-                        "Well, you know, all software has some bugs. But our software engineers\n" +
-                        "are working very hard to fix them. Can you describe the problem a bit\n" +
-                        "further?");
-        responseMap.put("windows", 
-                        "This is a known bug to do with the Windows operating system. Please\n" +
-                        "report it to Microsoft. There is nothing we can do about this.");
-        responseMap.put("macintosh", 
-                        "This is a known bug to do with the Mac operating system. Please\n" +
-                        "report it to Apple. There is nothing we can do about this.");
-        responseMap.put("expensive", 
-                        "The cost of our product is quite competitive. Have you looked around\n" +
-                        "and really compared our features?");
-        responseMap.put("installation", 
-                        "The installation is really quite straight forward. We have tons of\n" +
-                        "wizards that do all the work for you. Have you read the installation\n" +
-                        "instructions?");
-        responseMap.put("memory", 
-                        "If you read the system requirements carefully, you will see that the\n" +
-                        "specified memory requirements are 1.5 giga byte. You really should\n" +
-                        "upgrade your memory. Anything else you want to know?");
-        responseMap.put("linux", 
-                        "We take Linux support very seriously. But there are some problems.\n" +
-                        "Most have to do with incompatible glibc versions. Can you be a bit\n" +
-                        "more precise?");
-        responseMap.put("bluej", 
-                        "Ahhh, BlueJ, yes. We tried to buy out those guys long ago, but\n" +
-                        "they simply won't sell... Stubborn people they are. Nothing we can\n" +
-                        "do about it, I'm afraid.");
+        ArrayList<String> entries = readEntries(FILE_OF_RESPONSES);
+        for(String entry : entries) {
+            // Split the entry into its first line (the keys) and the rest.
+            int endOfFirstLine = entry.indexOf('\n');
+            if(endOfFirstLine == -1) {
+                // Only one line: there are keys but no response. Skip it.
+                System.err.println("No response found for: " + entry +
+                                   " in " + FILE_OF_RESPONSES);
+            }
+            else {
+                String keyLine = entry.substring(0, endOfFirstLine);
+                String response = entry.substring(endOfFirstLine + 1);
+                String[] keys = keyLine.split(",");
+                for(String key : keys) {
+                    key = key.trim().toLowerCase();
+                    if(!key.isEmpty()) {
+                        responseMap.put(key, response);
+                    }
+                }
+            }
+        }
     }
 
     /**
      * Build up a list of default responses from which we can pick
-     * if we don't know what else to say.
+     * if we don't know what else to say. They are read from a file.
+     *
+     * File format: lines that follow each other with no blank line between
+     * them are ONE response. A blank line marks the end of the response.
      */
     private void fillDefaultResponses()
     {
-        Charset charset = Charset.forName("US-ASCII");
-        Path path = Paths.get(FILE_OF_DEFAULT_RESPONSES);
-        try (BufferedReader reader = Files.newBufferedReader(path, charset)) {
-            String response = reader.readLine();
-            while(response != null) {
-                defaultResponses.add(response);
-                response = reader.readLine();
-            }
-        }
-        catch(FileNotFoundException e) {
-            System.err.println("Unable to open " + FILE_OF_DEFAULT_RESPONSES);
-        }
-        catch(IOException e) {
-            System.err.println("A problem was encountered reading " +
-                               FILE_OF_DEFAULT_RESPONSES);
-        }
+        defaultResponses.addAll(readEntries(FILE_OF_DEFAULT_RESPONSES));
         // Make sure we have at least one response.
         if(defaultResponses.size() == 0) {
             defaultResponses.add("Could you elaborate on that?");
         }
+    }
+
+    /**
+     * Read a text file and split it into entries.
+     * Lines that follow each other belong to the same entry: each new line
+     * is appended to the entry, on a new line. A blank line ends the entry.
+     *
+     * Two, three or more blank lines in a row are treated the same as one
+     * blank line. They never create an empty entry. (The teacher's
+     * default.txt has three blank lines in a row, and it still gives
+     * exactly 9 responses.)
+     *
+     * Could a checked exception be used for two or more blank lines in a
+     * row? Yes. We could write our own class that extends Exception, throw
+     * it here when a second blank line arrives, and add "throws" to this
+     * method's header. The compiler would then force the caller to catch
+     * it. I chose not to, because extra blank lines are harmless and the
+     * program can simply skip them. An exception would stop the reading
+     * and lose all the responses that come after the blank lines.
+     *
+     * @param filename  The name of the file to read.
+     * @return          The entries, in the order they are in the file.
+     *                  The list is empty if the file could not be read.
+     */
+    private ArrayList<String> readEntries(String filename)
+    {
+        ArrayList<String> entries = new ArrayList<>();
+        Charset charset = Charset.forName("US-ASCII");
+        Path path = Paths.get(filename);
+        try (BufferedReader reader = Files.newBufferedReader(path, charset)) {
+            // The entry we are building at the moment. Empty means that
+            // we are between entries.
+            String entry = "";
+            String line = reader.readLine();
+            while(line != null) {
+                if(line.trim().isEmpty()) {
+                    // A blank line: the entry (if there is one) is finished.
+                    if(!entry.isEmpty()) {
+                        entries.add(entry);
+                        entry = "";
+                    }
+                    // If entry is already empty, this is an extra blank
+                    // line, and there is nothing to do.
+                }
+                else if(entry.isEmpty()) {
+                    // The first line of a new entry.
+                    entry = line.trim();
+                }
+                else {
+                    // Another line of the same entry: append it.
+                    entry = entry + "\n" + line.trim();
+                }
+                line = reader.readLine();
+            }
+            // The file might not end with a blank line,
+            // so save the last entry too.
+            if(!entry.isEmpty()) {
+                entries.add(entry);
+            }
+        }
+        catch(FileNotFoundException | NoSuchFileException e) {
+            System.err.println("Unable to open " + filename);
+        }
+        catch(IOException e) {
+            System.err.println("A problem was encountered reading " +
+                               filename);
+        }
+        return entries;
     }
 
     /**
